@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Spatial Planner</title>
+  <meta name="description" content="Plan in space the way a calendar plans in time: points, lines, routes, regions, notes, comments, ordering and scheduling on a map.">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/geoman/leaflet-geoman.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn only-mobile" id="toggleSidebar" title="Show list" aria-label="Show list">☰</button>
+    <div class="brand"><span class="brand-mark">◎</span><span class="brand-name">Spatial Planner</span></div>
+
+    <div class="plan-picker">
+      <select id="planSelect" aria-label="Current plan"></select>
+      <button class="icon-btn" id="planMenuBtn" title="Plan actions" aria-label="Plan actions">⋯</button>
+      <div class="menu" id="planMenu" hidden>
+        <button data-action="new-plan">New plan</button>
+        <button data-action="rename-plan">Rename plan</button>
+        <button data-action="duplicate-plan">Duplicate plan</button>
+        <button data-action="delete-plan" class="danger">Delete plan</button>
+        <hr>
+        <button data-action="export-json">Export plan (.json)</button>
+        <button data-action="export-geojson">Export GeoJSON</button>
+        <button data-action="export-backup">Back up all plans</button>
+        <button data-action="import">Import file…</button>
+        <button data-action="share-link">Copy share link</button>
+      </div>
+      <input type="file" id="importFile" accept=".json,.geojson,application/json" hidden>
+    </div>
+
+    <form class="search" id="searchForm" autocomplete="off">
+      <input type="search" id="searchInput" placeholder="Search a place or type lat, lng" aria-label="Search places">
+      <div class="search-results" id="searchResults" hidden></div>
+    </form>
+
+    <div class="topbar-right">
+      <button class="icon-btn" id="undoBtn" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+      <button class="icon-btn" id="redoBtn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+      <select id="basemapSelect" aria-label="Base map" title="Base map">
+        <option value="osm">Streets</option>
+        <option value="light">Light</option>
+        <option value="sat">Satellite</option>
+        <option value="topo">Terrain</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar" id="sidebar">
+      <nav class="tabs" role="tablist">
+        <button role="tab" class="tab active" data-tab="items">Items</button>
+        <button role="tab" class="tab" data-tab="timeline">Timeline</button>
+        <button role="tab" class="tab" data-tab="layers">Layers</button>
+      </nav>
+
+      <!-- Items -->
+      <section class="tab-panel" data-panel="items">
+        <div class="panel-tools">
+          <input type="search" id="filterInput" placeholder="Filter by title, tag or note…" aria-label="Filter items">
+          <select id="statusFilter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="idea">Idea</option>
+            <option value="planned">Planned</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+        <div class="toggles">
+          <label><input type="checkbox" id="showSequence"> Connect in order</label>
+          <label><input type="checkbox" id="showLabels" checked> Labels</label>
+        </div>
+        <ol class="item-list" id="itemList"></ol>
+        <div class="empty" id="itemsEmpty" hidden>
+          <p><strong>Nothing here yet.</strong></p>
+          <p>Pick a tool on the map — a point, line, route, area or circle — and click on the map to draw it.</p>
+        </div>
+        <div class="plan-summary" id="planSummary"></div>
+      </section>
+
+      <!-- Timeline -->
+      <section class="tab-panel" data-panel="timeline" hidden>
+        <div class="day-nav">
+          <button class="icon-btn" id="dayPrev" title="Previous day" aria-label="Previous day">‹</button>
+          <input type="date" id="dayInput" aria-label="Focus day">
+          <button class="icon-btn" id="dayNext" title="Next day" aria-label="Next day">›</button>
+          <button class="chip" id="dayAll">All dates</button>
+        </div>
+        <p class="hint" id="dayHint">Showing every item. Pick a day to see only what happens then — the map follows.</p>
+        <div class="agenda" id="agenda"></div>
+      </section>
+
+      <!-- Layers -->
+      <section class="tab-panel" data-panel="layers" hidden>
+        <p class="hint">Layers group items (e.g. “Food”, “Lodging”, “Day 2”). Hide a layer to hide its items on the map.</p>
+        <ul class="layer-list" id="layerList"></ul>
+        <form class="add-layer" id="addLayerForm">
+          <input type="text" id="newLayerName" placeholder="New layer name" required>
+          <input type="color" id="newLayerColor" value="#7c3aed" aria-label="Layer color">
+          <button type="submit" class="btn">Add</button>
+        </form>
+      </section>
+    </aside>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+
+      <div class="toolbar" id="toolbar" role="toolbar" aria-label="Drawing tools">
+        <button data-tool="select" class="active" title="Select / pan (V)"><span class="ti">➤</span><span class="tl">Select</span></button>
+        <button data-tool="point" title="Point (P)"><span class="ti">📍</span><span class="tl">Point</span></button>
+        <button data-tool="line" title="Line (L)"><span class="ti">╱</span><span class="tl">Line</span></button>
+        <button data-tool="route" title="Route along roads/paths (R)"><span class="ti">↝</span><span class="tl">Route</span></button>
+        <button data-tool="area" title="Area / region (A)"><span class="ti">⬠</span><span class="tl">Area</span></button>
+        <button data-tool="rect" title="Rectangle (X)"><span class="ti">▭</span><span class="tl">Box</span></button>
+        <button data-tool="circle" title="Circle / radius (C)"><span class="ti">◯</span><span class="tl">Circle</span></button>
+      </div>
+      <div class="draw-hint" id="drawHint" hidden></div>
+      <button class="fit-btn" id="fitBtn" title="Zoom to all items">⤢ Fit all</button>
+    </div>
+
+    <aside class="details" id="details" hidden aria-label="Item details">
+      <div class="details-head">
+        <span class="type-badge" id="dType"></span>
+        <div class="details-head-actions">
+          <button class="icon-btn" id="dZoom" title="Zoom to item" aria-label="Zoom to item">⌖</button>
+          <button class="icon-btn" id="dDuplicate" title="Duplicate" aria-label="Duplicate">⧉</button>
+          <button class="icon-btn danger" id="dDelete" title="Delete (Del)" aria-label="Delete">🗑</button>
+          <button class="icon-btn" id="dClose" title="Close (Esc)" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="details-body">
+        <input class="title-input" id="dTitle" placeholder="Untitled" aria-label="Title">
+
+        <div class="field-row">
+          <label class="field">
+            <span>Status</span>
+            <select id="dStatus">
+              <option value="idea">💡 Idea</option>
+              <option value="planned">🗓 Planned</option>
+              <option value="confirmed">✅ Confirmed</option>
+              <option value="done">✔ Done</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Layer</span>
+            <select id="dLayer"></select>
+          </label>
+        </div>
+
+        <div class="field">
+          <span>Color</span>
+          <div class="swatches" id="dSwatches"></div>
+        </div>
+
+        <div class="field-row">
+          <label class="field"><span>Starts</span><input type="datetime-local" id="dStart"></label>
+          <label class="field"><span>Ends</span><input type="datetime-local" id="dEnd"></label>
+        </div>
+
+        <label class="field">
+          <span>Tags <small>(comma separated)</small></span>
+          <input type="text" id="dTags" placeholder="e.g. food, must-see">
+        </label>
+
+        <label class="field">
+          <span>Notes</span>
+          <textarea id="dNotes" rows="4" placeholder="Details, links, reminders…"></textarea>
+        </label>
+
+        <div class="field" id="dRouteBox" hidden>
+          <span>Route by</span>
+          <div class="seg" id="dRouteMode">
+            <button data-mode="foot">🚶 Walk</button>
+            <button data-mode="bike">🚲 Bike</button>
+            <button data-mode="car">🚗 Drive</button>
+            <button data-mode="straight">📏 Straight</button>
+          </div>
+          <small class="muted" id="dRouteStatus"></small>
+        </div>
+
+        <div class="measure" id="dMeasure"></div>
+
+        <div class="order-row">
+          <span class="muted">Order <strong id="dOrder"></strong></span>
+          <button class="btn small" id="dUp">↑ Earlier</button>
+          <button class="btn small" id="dDown">↓ Later</button>
+        </div>
+
+        <div class="comments">
+          <h3>Comments <span class="count" id="dCommentCount"></span></h3>
+          <ul id="dComments"></ul>
+          <form id="dCommentForm">
+            <textarea id="dCommentText" rows="2" placeholder="Add a comment… (Ctrl+Enter to post)"></textarea>
+            <button class="btn" type="submit">Post</button>
+          </form>
+        </div>
+
+        <p class="meta muted" id="dMeta"></p>
+      </div>
+    </aside>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/geoman/leaflet-geoman.min.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
